@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: synthetic-brain
+    runtime: docker
+    plan: starter
+    branch: synthetic-brain
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    disk:
+      name: synthetic-brain-memory
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        value: sqlite:////var/data/synthetic_brain.db
+      - key: SEC_USER_AGENT
+        sync: false
+      - key: FRED_API_KEY
+        sync: false
