@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from app.models import ContributionRequest, SharedStudyRequest
 from app.brain.engine import analyze_asset, CELL_NAMES
 from app.brain.ecosystem import ecosystem, SharedStudy
-from app.providers.market import get_quote, get_fundamentals, get_institutional_radar, RADAR_UNIVERSE
+from app.providers.market import get_quote, get_fundamentals, get_institutional_radar, RADAR_UNIVERSE, THEMATIC_UNIVERSE, THEMATIC_LABELS
 from app.services.portfolio import suggest_allocation
 from app.brain.autonomy import start_background_research, run_cycle, status as autonomy_status
 
@@ -139,33 +139,65 @@ def analyze(symbol: str):
         raise HTTPException(status_code=503,detail={"message":"Market data unavailable","provider":"yfinance"})
     return result
 
+
+def _pearson(left, right):
+    pairs=[(float(a),float(b)) for a,b in zip(left or [],right or []) if a is not None and b is not None]
+    if len(pairs)<30:return None
+    xs=[a for a,b in pairs];ys=[b for a,b in pairs]
+    mx=sum(xs)/len(xs);my=sum(ys)/len(ys)
+    vx=sum((x-mx)**2 for x in xs);vy=sum((y-my)**2 for y in ys)
+    if vx<=0 or vy<=0:return None
+    return round(sum((x-mx)*(y-my) for x,y in pairs)/(vx*vy)**.5,3)
+
+def _daily_returns(prices):
+    vals=[float(x) for x in (prices or []) if x is not None and float(x)>0]
+    return [vals[i]/vals[i-1]-1 for i in range(1,len(vals))]
+
 @app.get("/api/opportunities")
-def opportunities(limit: int = Query(default=12,ge=1,le=30)):
-    """On-demand autonomous radar scan over the maintained multi-market universe."""
-    results=[]
-    failures=[]
+def opportunities(limit: int = Query(default=40,ge=1,le=60)):
+    """Thematic global radar with B3 cross-market correlation analysis."""
+    results=[]; failures=[]
     symbols=RADAR_UNIVERSE[:limit]
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         scanned=list(pool.map(_research_asset,symbols))
     for symbol,item in zip(symbols,scanned):
         if item is None:
-            failures.append(symbol)
-            continue
+            failures.append(symbol);continue
         a=item["analysis"]
-        # Transparent research ranking: evidence strength first, then risk-adjusted observable momentum.
-        momentum=item["market"].get("return_3m_pct")
-        vol=item["market"].get("volatility")
+        momentum=item["market"].get("return_3m_pct");vol=item["market"].get("volatility")
         momentum_score=max(-1.0,min(1.0,(momentum or 0)/30.0))
         risk_penalty=min(0.5,(vol or 0)*5) if vol is not None else 0.5
         item["radar_score"]=round((abs(a["score"])*0.45)+(abs(momentum_score)*0.35)+(a["confidence"]*0.20)-risk_penalty,4)
         item["radar_label"]="research_candidate" if a["recommendation"]!="watch" and item["data_quality"]["fundamentals_available"] else "needs_more_evidence"
+        item["theme_tags"]=[THEMATIC_LABELS[k] for k,v in THEMATIC_UNIVERSE.items() if symbol in v]
+        item["market"]["daily_returns"]=_daily_returns(item.get("_history",[]))
         results.append(item)
+    # Correlate daily returns using the overlapping 1-year sample; correlation is descriptive, not causal.
+    quote_map={}
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        quote_rows=list(pool.map(get_quote,symbols))
+    for row in quote_rows:
+        if row.get("available"):quote_map[row["symbol"]]=_daily_returns(row.get("history",[]))
+    matrix=[]
+    for symbol,returns in quote_map.items():
+        for peer,peer_returns in quote_map.items():
+            if symbol>=peer:continue
+            n=min(len(returns),len(peer_returns))
+            corr=_pearson(returns[-n:],peer_returns[-n:]) if n else None
+            if corr is not None and abs(corr)>=0.35:
+                matrix.append({"asset":symbol,"peer":peer,"correlation":corr,"observations":n})
+    for item in results:
+        item["correlations"]=sorted([x for x in matrix if x["asset"]==item["asset"] or x["peer"]==item["asset"]],key=lambda x:abs(x["correlation"]),reverse=True)[:8]
+        item.pop("_history",None)
     results.sort(key=lambda x:x["radar_score"],reverse=True)
     return {"generated_at":__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
         "universe_size":len(RADAR_UNIVERSE),"scanned":len(results),"failed":failures,
-        "coverage":"starter_universe_not_entire_global_market","ranking_method":"transparent research heuristic; not a return forecast",
+        "themes":THEMATIC_LABELS,"correlation_method":"Pearson correlation of overlapping daily returns, up to 1 year; abs(r)>=0.35; descriptive not causal",
+        "b3_cross_market_links":[x for x in matrix if x["asset"].endswith(".SA") or x["peer"].endswith(".SA")],
+        "coverage":"thematic universe of water, AI cooling, and B3 infrastructure; not all global assets",
+        "ranking_method":"transparent evidence, momentum and volatility heuristic; not a return forecast",
         "opportunities":results,"execution_enabled":False,
-        "notice":"Public market data may be delayed, incomplete or unavailable. Institutional holdings are reported snapshots, not real-time trades."}
+        "notice":"Public data may be delayed or missing. Correlation does not imply causation; institutional positions are reported snapshots."}
 
 
 NANOCELL_RADARS = [
