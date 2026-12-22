@@ -122,7 +122,8 @@ def _research_asset(symbol: str):
     analysis = analyze_asset(symbol, quote, disclosures=[])
     return {"asset":symbol,"analysis":analysis.model_dump(mode="json"),
         "market":{k:quote.get(k) for k in ("price","change_pct","return_1m_pct","return_3m_pct","return_6m_pct","return_1y_pct","volatility","volume_ratio","source","freshness","retrieved_at")},
-        "fundamentals":fundamental.get("metrics",{}),"institutional":fundamental.get("holders",{}),\n        "technical":_technical_snapshot(quote.get("history",[])),
+        "fundamentals":fundamental.get("metrics",{}),"institutional":fundamental.get("holders",{}),
+        "technical":_technical_snapshot(quote.get("history",[])),
         "data_quality":{"fundamentals_available":fundamental.get("available",False),
             "institutional_data_available":any(bool(v) for v in (fundamental.get("holders") or {}).values()),
             "market_source":quote.get("source"),"retrieved_at":quote.get("retrieved_at")},
