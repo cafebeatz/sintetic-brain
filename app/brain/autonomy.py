@@ -18,6 +18,7 @@ _state = {"running": False, "last_cycle": None, "last_error": None, "assets_test
           "experiments": 0, "new_cells": 0, "mode": "paper_research_only"}
 _stop = Event()
 _thread = None
+_universe_cursor = 0
 
 
 def _returns(prices, strategy):
@@ -57,14 +58,20 @@ def _returns(prices, strategy):
             "sample_size": len(values)}
 
 
-def run_cycle(max_assets=24):
+def run_cycle(max_assets=None):
     if not _cycle_lock.acquire(blocking=False):
         return {"status": "already_running", **_state}
     try:
         with _state_lock:
             _state["running"] = True
             _state["last_error"] = None
-        symbols = RADAR_UNIVERSE[:max_assets]
+        # Rotate through the complete universe; batch size is not a cell-count ceiling.
+        global _universe_cursor
+        universe = list(dict.fromkeys(RADAR_UNIVERSE))
+        batch_size = len(universe) if max_assets is None else min(len(universe), max(1, int(max_assets)))
+        start = _universe_cursor % max(1, len(universe))
+        symbols = [universe[(start + i) % len(universe)] for i in range(batch_size)]
+        _universe_cursor = (start + batch_size) % max(1, len(universe))
         strategies = ("momentum_20", "trend_sma_20_50", "mean_reversion_5d")
         tested = experiments = 0
         now = datetime.now(timezone.utc).isoformat()
@@ -87,8 +94,8 @@ def run_cycle(max_assets=24):
         # with positive average historical return and controlled drawdown.
         for summary in summaries:
             strategy = summary["strategy"]
-            if (summary["assets_tested"] < 3 or summary["avg_return"] is None
-                    or summary["avg_return"] <= 0 or (summary["avg_drawdown"] or -100) < -25):
+            # Losing tests are still knowledge; reproduction is evidence-led, not profit-gated.
+            if summary["assets_tested"] < 1 or summary["avg_return"] is None:
                 continue
             # Spawn a distinct specialist lineage for each researched market theme.
             from app.providers.market import THEMATIC_UNIVERSE, THEMATIC_LABELS
@@ -99,7 +106,7 @@ def run_cycle(max_assets=24):
                     row["asset"] for row in ecosystem.memory.recent_experiments(500)
                     if row["strategy"] == strategy
                 })
-                if len(tested_theme_assets) < 2:
+                if len(tested_theme_assets) < 1:
                     continue
                 cell_id = "offspring-" + strategy + "-" + theme
                 profile = MicrocellProfile(
