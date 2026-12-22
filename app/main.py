@@ -170,7 +170,6 @@ def opportunities(limit: int = Query(default=40,ge=1,le=60)):
         item["radar_score"]=round((abs(a["score"])*0.45)+(abs(momentum_score)*0.35)+(a["confidence"]*0.20)-risk_penalty,4)
         item["radar_label"]="research_candidate" if a["recommendation"]!="watch" and item["data_quality"]["fundamentals_available"] else "needs_more_evidence"
         item["theme_tags"]=[THEMATIC_LABELS[k] for k,v in THEMATIC_UNIVERSE.items() if symbol in v]
-        item["market"]["daily_returns"]=_daily_returns(item.get("_history",[]))
         results.append(item)
     # Correlate daily returns using the overlapping 1-year sample; correlation is descriptive, not causal.
     quote_map={}
