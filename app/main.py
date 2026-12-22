@@ -7,6 +7,7 @@ from app.brain.engine import analyze_asset, CELL_NAMES
 from app.brain.ecosystem import ecosystem, SharedStudy
 from app.providers.market import get_quote, get_fundamentals, get_institutional_radar, RADAR_UNIVERSE
 from app.services.portfolio import suggest_allocation
+from app.brain.autonomy import start_background_research, run_cycle, status as autonomy_status
 
 app = FastAPI(title="SYNTHETIC-BRAIN", version="0.3.0",
     description="Self-organizing explainable global-market research engine. Recommendation-only; no execution.")
@@ -24,6 +25,10 @@ PUBLIC_STRATEGY_FRAMEWORKS = [
     {"name":"Risk and portfolio construction","focus":"volatility, liquidity, drawdown, diversification and correlation","type":"risk"},
 ]
 
+@app.on_event("startup")
+def start_autonomous_cells():
+    start_background_research()
+
 @app.get("/health")
 def health():
     return {"status":"ok","project":"SYNTHETIC-BRAIN","execution_enabled":False}
@@ -31,8 +36,19 @@ def health():
 @app.get("/api/brain/status")
 def brain_status():
     return {"status":"research_mode","microcells":CELL_NAMES,"ecosystem":ecosystem.snapshot(),
-            "autonomy":"self_organizing_research","execution_enabled":False,
+            "autonomy":"self_organizing_paper_research","autonomous_research":autonomy_status(),"execution_enabled":False,
             "notice":"Cells specialize from shared evidence. No orders, broker connections, or money movement are supported."}
+
+
+
+@app.get("/api/brain/experiments")
+def brain_experiments():
+    return autonomy_status()
+
+@app.post("/api/brain/research/run")
+def run_autonomous_research():
+    """Trigger one bounded historical paper-research cycle."""
+    return run_cycle(max_assets=8)
 
 @app.get("/api/strategies")
 def strategies():
