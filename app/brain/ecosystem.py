@@ -54,6 +54,12 @@ class CellEcosystem:
             key = self._slug(study.topic)
             self.memory.save_study(study, key)
             relevant = self.memory.studies_for_topic(key)
+            # A validated study is broadcast to every specialist; each delivery is persisted.
+            recipients = list(self._cells.keys()) or ["collective"]
+            for recipient in recipients:
+                self.memory.broadcast_message(
+                    study.parent_cell or "collective", recipient, study.topic.strip(),
+                    study.finding.strip(), study.observed_at.isoformat())
             if key in self._cells:
                 cell = self._cells[key]
                 sources = sorted({s["source"] for s in relevant if s["confidence"] >= 0.65})
@@ -76,6 +82,8 @@ class CellEcosystem:
             self._reload_cells()
             return {
                 "cell_count": len(self._cells), "study_count": self.memory.all_studies(),
+                "message_count": self.memory.message_count(),
+                "messages": self.memory.recent_messages(24),
                 "cells": [{"cell_id": c.cell_id, "specialty": c.specialty, "mission": c.mission,
                     "parent_cells": c.parent_cells, "evidence_sources": c.evidence_sources,
                     "status": c.status, "created_at": c.created_at.isoformat()} for c in self._cells.values()],
