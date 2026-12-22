@@ -1,19 +1,10 @@
-"""Market research adapter. Uses public Yahoo Finance data; never fabricates missing fields."""
+"""Market research adapter using public Yahoo Finance data."""
 import logging
 from datetime import datetime, timezone
+
 logger = logging.getLogger(__name__)
 
-# A starter universe, not a claim of complete global coverage. Expand as data coverage is validated.
-RADAR_UNIVERSE = [
-    "AAPL","MSFT","NVDA","GOOGL","PETR4.SA","VALE3.SA","WEGE3.SA","ITUB4.SA",
-    "SPY","QQQ","BOVA11.SA","IVVB11.SA","AMZN","META","BRK-B","JPM","V","KO","XOM","LLY",
-    "BBDC4.SA","BBAS3.SA","ABEV3.SA","SMAL11.SA","HASH11.SA","IWM","VTI","SCHD","TLT","GLD","VNQ"
-]""Market research adapter. Uses public Yahoo Finance data; never fabricates missing fields."""
-import logging
-from datetime import datetime, timezone
-logger = logging.getLogger(__name__)
-
-# A starter universe, not a claim of complete global coverage. Expand as data coverage is validated.
+# Starter universe; expand as provider coverage is validated.
 RADAR_UNIVERSE = [
     "AAPL","MSFT","NVDA","GOOGL","AMZN","META","BRK-B","JPM","V","KO","XOM","LLY",
     "SPY","QQQ","IWM","VTI","SCHD","TLT","GLD","VNQ",
