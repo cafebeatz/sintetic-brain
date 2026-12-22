@@ -3,7 +3,7 @@ services:
     name: synthetic-brain
     runtime: docker
     plan: starter
-    branch: synthetic-brain
+    branch: main
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
     disk:
