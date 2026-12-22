@@ -4,13 +4,23 @@ from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
 
-# Starter universe; expand as provider coverage is validated.
-RADAR_UNIVERSE = [
-    "AAPL","MSFT","NVDA","GOOGL","AMZN","META","BRK-B","JPM","V","KO","XOM","LLY",
-    "SPY","QQQ","IWM","VTI","SCHD","TLT","GLD","VNQ",
-    "PETR4.SA","VALE3.SA","ITUB4.SA","BBDC4.SA","WEGE3.SA","BBAS3.SA","ABEV3.SA",
-    "BOVA11.SA","IVVB11.SA","SMAL11.SA","HASH11.SA"
-]
+# Thematic global universe: water infrastructure, AI/data-center cooling and B3 beneficiaries.
+THEMATIC_UNIVERSE = {
+    "water_global": ["XYL","ECL","AWK","WTRG","CWT","PNR","VMI","TTEK","FIW","PHO","CGW"],
+    "ai_cooling_global": ["VRT","MOD","JCI","CARR","TT","ETN","NVT","DELL","SMCI","EQIX","DLR","ANET","NVDA","MSFT"],
+    "b3_water": ["SBSP3.SA","CSMG3.SA","SAPR11.SA","SAPR4.SA"],
+    "b3_power_infrastructure": ["WEGE3.SA","TAEE11.SA","ELET3.SA","EGIE3.SA","ENEV3.SA","AURE3.SA","EQTL3.SA"],
+    "b3_industrial_infrastructure": ["PRIO3.SA","PETR4.SA","VALE3.SA","SUZB3.SA","RAIL3.SA","VBBR3.SA"]
+}
+THEMATIC_LABELS = {
+    "water_global": "Água global",
+    "ai_cooling_global": "Resfriamento e infraestrutura de IA",
+    "b3_water": "B3 · Saneamento e água",
+    "b3_power_infrastructure": "B3 · Energia e infraestrutura",
+    "b3_industrial_infrastructure": "B3 · Indústria e infraestrutura"
+}
+RADAR_UNIVERSE = list(dict.fromkeys(symbol for group in THEMATIC_UNIVERSE.values() for symbol in group))
+
 
 def _safe_float(value):
     try:
