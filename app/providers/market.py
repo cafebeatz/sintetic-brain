@@ -115,3 +115,80 @@ def get_fundamentals(symbol: str) -> dict:
         logger.warning("Fundamental data unavailable for %s: %s", symbol, exc)
         return {"available": False, "metrics": {}, "holders": {}, "source": "yfinance",
                 "freshness": "unavailable", "error": str(exc)}
+
+
+def get_institutional_radar(symbol: str) -> dict:
+    """Publicly reported institutional/fund holdings snapshots, not real-time trade flow."""
+    from datetime import date
+    try:
+        import yfinance as yf
+        ticker = yf.Ticker(symbol)
+        hist = ticker.history(period="5y", interval="1d", auto_adjust=True)
+        current_price = _safe_float(hist["Close"].dropna().iloc[-1]) if not hist.empty else None
+        rows = []
+        errors = []
+        for attr, kind in (("institutional_holders", "institution"), ("mutualfund_holders", "fund")):
+            try:
+                frame = getattr(ticker, attr)
+                if frame is None or frame.empty:
+                    continue
+                for record in frame.head(15).fillna("").to_dict(orient="records"):
+                    holder = str(record.get("Holder") or record.get("holder") or "Institution not identified")
+                    shares = _safe_float(record.get("Shares") or record.get("shares"))
+                    reported = record.get("Date Reported") or record.get("dateReported") or record.get("Date")
+                    report_date = None
+                    if reported:
+                        try:
+                            report_date = str(reported)[:10]
+                        except Exception:
+                            pass
+                    position_value = _safe_float(record.get("Value") or record.get("value"))
+                    if position_value is None and shares is not None and current_price is not None:
+                        position_value = shares * current_price
+                    price_return = None
+                    if report_date and not hist.empty:
+                        try:
+                            import pandas as pd
+                            cutoff = pd.Timestamp(report_date)
+                            if cutoff.tzinfo is None and hist.index.tz is not None:
+                                cutoff = cutoff.tz_localize(hist.index.tz)
+                            eligible = hist.loc[hist.index >= cutoff, "Close"].dropna()
+                            if len(eligible) and current_price is not None:
+                                base = _safe_float(eligible.iloc[0])
+                                if base:
+                                    price_return = (current_price / base - 1) * 100
+                        except Exception:
+                            pass
+                    age_days = None
+                    if report_date:
+                        try:
+                            age_days = (date.today() - date.fromisoformat(report_date)).days
+                        except Exception:
+                            pass
+                    rows.append({
+                        "institution": holder, "kind": kind, "shares_reported": shares,
+                        "reported_position_value": _safe_float(record.get("Value") or record.get("value")),
+                        "estimated_current_position_value": position_value,
+                        "reported_at": report_date, "days_since_report": age_days,
+                        "price_return_since_report_pct": price_return,
+                        "holding_duration": "unknown_from_single_snapshot",
+                        "ownership_pct": _safe_float(record.get("% Out") or record.get("pctHeld")),
+                        "source": "yfinance_public_holder_snapshot"
+                    })
+            except Exception as exc:
+                errors.append(f"{kind}: {str(exc)[:160]}")
+        rows.sort(key=lambda x: x.get("estimated_current_position_value") or 0, reverse=True)
+        return {"available": bool(rows), "asset": symbol, "current_price": current_price,
+                "holders": rows, "institution_count": len({x["institution"] for x in rows}),
+                "source": "Yahoo Finance public holder tables", "retrieved_at": datetime.now(timezone.utc).isoformat(),
+                "limitations": [
+                    "Snapshots are delayed regulatory/provider disclosures, not live orders.",
+                    "Reported position value is not necessarily the original amount invested.",
+                    "Estimated current value uses reported shares multiplied by latest price when reported value is unavailable.",
+                    "A single snapshot cannot establish when a position was opened or the true holding duration.",
+                    "Price return since report date is an asset-price proxy, not the institution's realized return."
+                ], "errors": errors}
+    except Exception as exc:
+        logger.warning("Institutional radar unavailable for %s: %s", symbol, exc)
+        return {"available": False, "asset": symbol, "holders": [], "source": "yfinance_public_holder_snapshot",
+                "error": str(exc), "limitations": ["Public holder data unavailable for this asset."]}
