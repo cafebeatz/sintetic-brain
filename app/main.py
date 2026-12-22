@@ -1,25 +1,42 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse
 from pathlib import Path
 from app.models import ContributionRequest, SharedStudyRequest
 from app.brain.engine import analyze_asset, CELL_NAMES
 from app.brain.ecosystem import ecosystem, SharedStudy
-from app.providers.market import get_quote
+from app.providers.market import get_quote, get_fundamentals, RADAR_UNIVERSE
 from app.services.portfolio import suggest_allocation
 
-app = FastAPI(title="SYNTHETIC-BRAIN", version="0.2.0",
+app = FastAPI(title="SYNTHETIC-BRAIN", version="0.3.0",
     description="Self-organizing explainable global-market research engine. Recommendation-only; no execution.")
 BASE = Path(__file__).resolve().parent.parent
 
+PUBLIC_STRATEGY_FRAMEWORKS = [
+    {"name":"Value investing","focus":"valuation, cash flow, balance-sheet strength","type":"fundamental"},
+    {"name":"Quality investing","focus":"profitability, return on equity, debt and cash generation","type":"fundamental"},
+    {"name":"Growth investing","focus":"revenue and earnings growth, reinvestment and market size","type":"fundamental"},
+    {"name":"Momentum","focus":"relative strength and multi-horizon price trends","type":"quantitative"},
+    {"name":"Dividend strategy","focus":"dividend yield, payout sustainability and cash flow","type":"income"},
+    {"name":"Factor investing","focus":"value, quality, momentum, size and low volatility","type":"quantitative"},
+    {"name":"Macro and sector rotation","focus":"rates, inflation, currencies, commodities and sector cycles","type":"macro"},
+    {"name":"Institutional ownership research","focus":"reported fund holdings, ownership concentration and filing dates","type":"institutional"},
+    {"name":"Risk and portfolio construction","focus":"volatility, liquidity, drawdown, diversification and correlation","type":"risk"},
+]
+
 @app.get("/health")
 def health():
-    return {"status": "ok", "project": "SYNTHETIC-BRAIN", "execution_enabled": False}
+    return {"status":"ok","project":"SYNTHETIC-BRAIN","execution_enabled":False}
 
 @app.get("/api/brain/status")
 def brain_status():
-    return {"status": "research_mode", "microcells": CELL_NAMES, "ecosystem": ecosystem.snapshot(),
-            "autonomy": "self_organizing_research", "execution_enabled": False,
-            "notice": "Cells specialize from shared evidence. No orders, broker connections, or money movement are supported."}
+    return {"status":"research_mode","microcells":CELL_NAMES,"ecosystem":ecosystem.snapshot(),
+            "autonomy":"self_organizing_research","execution_enabled":False,
+            "notice":"Cells specialize from shared evidence. No orders, broker connections, or money movement are supported."}
+
+@app.get("/api/strategies")
+def strategies():
+    return {"mode":"public_research_frameworks","strategies":PUBLIC_STRATEGY_FRAMEWORKS,
+            "notice":"These are public analytical frameworks, not proprietary bank/fund models or guaranteed strategies."}
 
 @app.post("/api/brain/studies")
 def share_study(request: SharedStudyRequest):
@@ -27,29 +44,71 @@ def share_study(request: SharedStudyRequest):
         created = ecosystem.share(SharedStudy(**request.model_dump()))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    return {"accepted": True, "specialization_created": created is not None,
-        "specialization": ({"cell_id": created.cell_id, "specialty": created.specialty,
-            "mission": created.mission, "parent_cells": created.parent_cells} if created else None),
-        "ecosystem": ecosystem.snapshot(),
-        "note": "A specialist emerges after two independent sources support the same topic with confidence >= 0.65."}
+    return {"accepted":True,"specialization_created":created is not None,
+        "specialization":({"cell_id":created.cell_id,"specialty":created.specialty,
+            "mission":created.mission,"parent_cells":created.parent_cells} if created else None),
+        "ecosystem":ecosystem.snapshot(),
+        "note":"A specialist emerges after two independent sources support the same topic with confidence >= 0.65."}
+
+def _research_asset(symbol: str):
+    quote = get_quote(symbol)
+    if not quote.get("available"):
+        return None
+    fundamental = get_fundamentals(symbol)
+    quote["fundamentals"] = fundamental.get("metrics", {})
+    quote["institutional"] = fundamental.get("holders", {})
+    analysis = analyze_asset(symbol, quote, disclosures=[])
+    return {"asset":symbol,"analysis":analysis.model_dump(mode="json"),
+        "market":{k:quote.get(k) for k in ("price","change_pct","return_1m_pct","return_3m_pct","return_6m_pct","return_1y_pct","volatility","volume_ratio","source","freshness","retrieved_at")},
+        "fundamentals":fundamental.get("metrics",{}),"institutional":fundamental.get("holders",{}),
+        "data_quality":{"fundamentals_available":fundamental.get("available",False),
+            "institutional_data_available":any(bool(v) for v in (fundamental.get("holders") or {}).values()),
+            "market_source":quote.get("source"),"retrieved_at":quote.get("retrieved_at")},
+        "frameworks":["value","quality","growth","momentum","dividend","factor","risk"]}
 
 @app.get("/api/analyze/{symbol}")
 def analyze(symbol: str):
-    symbol = symbol.strip().upper()
-    if not symbol or len(symbol) > 24:
-        raise HTTPException(status_code=400, detail="Invalid symbol")
-    quote = get_quote(symbol)
-    if not quote.get("available"):
-        raise HTTPException(status_code=503, detail={"message": "Market data unavailable", "provider": quote.get("source"), "detail": quote.get("error")})
-    return analyze_asset(symbol, quote).model_dump(mode="json")
+    symbol=symbol.strip().upper()
+    if not symbol or len(symbol)>24:
+        raise HTTPException(status_code=400,detail="Invalid symbol")
+    result=_research_asset(symbol)
+    if result is None:
+        raise HTTPException(status_code=503,detail={"message":"Market data unavailable","provider":"yfinance"})
+    return result
+
+@app.get("/api/opportunities")
+def opportunities(limit: int = Query(default=12,ge=1,le=30)):
+    """On-demand autonomous radar scan over the maintained multi-market universe."""
+    results=[]
+    failures=[]
+    for symbol in RADAR_UNIVERSE[:limit]:
+        item=_research_asset(symbol)
+        if item is None:
+            failures.append(symbol)
+            continue
+        a=item["analysis"]
+        # Transparent research ranking: evidence strength first, then risk-adjusted observable momentum.
+        momentum=item["market"].get("return_3m_pct")
+        vol=item["market"].get("volatility")
+        momentum_score=max(-1.0,min(1.0,(momentum or 0)/30.0))
+        risk_penalty=min(0.5,(vol or 0)*5) if vol is not None else 0.5
+        item["radar_score"]=round((abs(a["score"])*0.45)+(abs(momentum_score)*0.35)+(a["confidence"]*0.20)-risk_penalty,4)
+        item["radar_label"]="research_candidate" if a["recommendation"]!="watch" and item["data_quality"]["fundamentals_available"] else "needs_more_evidence"
+        results.append(item)
+    results.sort(key=lambda x:x["radar_score"],reverse=True)
+    return {"generated_at":__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+        "universe_size":len(RADAR_UNIVERSE),"scanned":len(results),"failed":failures,
+        "coverage":"starter_universe_not_entire_global_market","ranking_method":"transparent research heuristic; not a return forecast",
+        "opportunities":results,"execution_enabled":False,
+        "notice":"Public market data may be delayed, incomplete or unavailable. Institutional holdings are reported snapshots, not real-time trades."}
 
 @app.post("/api/portfolio/simulate")
 def simulate(request: ContributionRequest):
-    return {"mode": "simulation_only", "currency": request.currency.upper(),
-            "allocations": [x.model_dump() for x in suggest_allocation(request)],
-            "execution_enabled": False}
+    return {"mode":"simulation_only","currency":request.currency.upper(),
+            "allocations":[x.model_dump() for x in suggest_allocation(request)],
+            "execution_enabled":False}
 
-@app.get("/", response_class=HTMLResponse)
+@app.get("/",response_class=HTMLResponse)
 def dashboard():
-    path = BASE / "frontend" / "index.html"
+    path=BASE/"frontend"/"index.html"
     return path.read_text(encoding="utf-8")
