@@ -1,6 +1,7 @@
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 from app.models import ContributionRequest, SharedStudyRequest
 from app.brain.engine import analyze_asset, CELL_NAMES
 from app.brain.ecosystem import ecosystem, SharedStudy
@@ -81,8 +82,10 @@ def opportunities(limit: int = Query(default=12,ge=1,le=30)):
     """On-demand autonomous radar scan over the maintained multi-market universe."""
     results=[]
     failures=[]
-    for symbol in RADAR_UNIVERSE[:limit]:
-        item=_research_asset(symbol)
+    symbols=RADAR_UNIVERSE[:limit]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        scanned=list(pool.map(_research_asset,symbols))
+    for symbol,item in zip(symbols,scanned):
         if item is None:
             failures.append(symbol)
             continue
