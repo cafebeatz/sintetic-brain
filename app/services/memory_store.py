@@ -133,6 +133,19 @@ class CollectiveMemory:
                     sample_size INTEGER NOT NULL, tested_at TEXT NOT NULL
                 )""")
             db.execute("CREATE INDEX IF NOT EXISTS idx_experiments_strategy ON strategy_experiments(strategy, tested_at)")
+            if self.is_postgres:
+                db.execute("""CREATE TABLE IF NOT EXISTS institutional_observations (
+                    id BIGSERIAL PRIMARY KEY, asset TEXT NOT NULL, institution TEXT NOT NULL,
+                    kind TEXT, shares DOUBLE PRECISION, reported_value DOUBLE PRECISION,
+                    report_date TEXT, captured_at TEXT NOT NULL, source TEXT NOT NULL
+                )""")
+            else:
+                db.execute("""CREATE TABLE IF NOT EXISTS institutional_observations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, asset TEXT NOT NULL, institution TEXT NOT NULL,
+                    kind TEXT, shares REAL, reported_value REAL,
+                    report_date TEXT, captured_at TEXT NOT NULL, source TEXT NOT NULL
+                )""")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_inst_observation ON institutional_observations(asset,institution,captured_at)")
 
 
 
@@ -233,4 +246,22 @@ class CollectiveMemory:
                 FROM strategy_experiments WHERE id IN
                 (SELECT MAX(id) FROM strategy_experiments GROUP BY strategy,asset)
                 GROUP BY strategy ORDER BY AVG(total_return) DESC""").fetchall()
+        return [dict(row) for row in rows]
+
+
+    def save_institutional_observations(self, rows):
+        with self._connection() as db:
+            for row in rows:
+                self._execute(db, """INSERT INTO institutional_observations
+                    (asset,institution,kind,shares,reported_value,report_date,captured_at,source)
+                    VALUES (?,?,?,?,?,?,?,?)""",
+                    (row["asset"], row["institution"], row.get("kind"), row.get("shares_reported"),
+                     row.get("reported_position_value"), row.get("reported_at"),
+                     row["captured_at"], row.get("source", "public_holder_snapshot")))
+
+    def institutional_history(self, limit=500):
+        with self._connection() as db:
+            rows = self._execute(db, """SELECT asset,institution,kind,shares,reported_value,
+                report_date,captured_at,source FROM institutional_observations
+                ORDER BY captured_at DESC LIMIT ?""", (limit,)).fetchall()
         return [dict(row) for row in rows]
