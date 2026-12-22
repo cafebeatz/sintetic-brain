@@ -107,6 +107,35 @@ class CollectiveMemory:
                     )
                 """)
             db.execute("CREATE INDEX IF NOT EXISTS idx_studies_topic ON shared_studies(topic_key)")
+            if self.is_postgres:
+                db.execute("""CREATE TABLE IF NOT EXISTS cell_messages (
+                    id BIGSERIAL PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL,
+                    topic TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL
+                )""")
+            else:
+                db.execute("""CREATE TABLE IF NOT EXISTS cell_messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT NOT NULL, recipient TEXT NOT NULL,
+                    topic TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL
+                )""")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_cell_messages_created ON cell_messages(created_at)")
+
+
+
+    def broadcast_message(self, sender, recipient, topic, message, created_at):
+        with self._connection() as db:
+            self._execute(db, """INSERT INTO cell_messages
+                (sender,recipient,topic,message,created_at) VALUES (?,?,?,?,?)""",
+                (sender, recipient, topic, message, created_at))
+
+    def recent_messages(self, limit=30):
+        with self._connection() as db:
+            rows = self._execute(db, """SELECT sender,recipient,topic,message,created_at
+                FROM cell_messages ORDER BY id DESC LIMIT ?""", (limit,)).fetchall()
+        return [dict(row) for row in rows]
+
+    def message_count(self):
+        with self._connection() as db:
+            return self._execute(db, "SELECT COUNT(*) AS total FROM cell_messages").fetchone()["total"]
 
     def seed_cell(self, cell):
         with self._connection() as db:
