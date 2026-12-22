@@ -118,6 +118,21 @@ class CollectiveMemory:
                     topic TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL
                 )""")
             db.execute("CREATE INDEX IF NOT EXISTS idx_cell_messages_created ON cell_messages(created_at)")
+            if self.is_postgres:
+                db.execute("""CREATE TABLE IF NOT EXISTS strategy_experiments (
+                    id BIGSERIAL PRIMARY KEY, strategy TEXT NOT NULL, asset TEXT NOT NULL,
+                    total_return DOUBLE PRECISION NOT NULL, max_drawdown DOUBLE PRECISION NOT NULL,
+                    hit_rate DOUBLE PRECISION NOT NULL, trade_count INTEGER NOT NULL,
+                    sample_size INTEGER NOT NULL, tested_at TEXT NOT NULL
+                )""")
+            else:
+                db.execute("""CREATE TABLE IF NOT EXISTS strategy_experiments (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, strategy TEXT NOT NULL, asset TEXT NOT NULL,
+                    total_return REAL NOT NULL, max_drawdown REAL NOT NULL,
+                    hit_rate REAL NOT NULL, trade_count INTEGER NOT NULL,
+                    sample_size INTEGER NOT NULL, tested_at TEXT NOT NULL
+                )""")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_experiments_strategy ON strategy_experiments(strategy, tested_at)")
 
 
 
@@ -192,3 +207,30 @@ class CollectiveMemory:
             "evidence_sources": json.loads(row["evidence_sources"]), "status": row["status"],
             "created_at": datetime.fromisoformat(row["created_at"])
         } for row in rows]
+
+
+    def save_experiment(self, result):
+        with self._connection() as db:
+            self._execute(db, """INSERT INTO strategy_experiments
+                (strategy,asset,total_return,max_drawdown,hit_rate,trade_count,sample_size,tested_at)
+                VALUES (?,?,?,?,?,?,?,?)""",
+                (result["strategy"], result["asset"], result["total_return"],
+                 result["max_drawdown"], result["hit_rate"], result["trade_count"],
+                 result["sample_size"], result["tested_at"]))
+
+    def recent_experiments(self, limit=100):
+        with self._connection() as db:
+            rows = self._execute(db, """SELECT strategy,asset,total_return,max_drawdown,
+                hit_rate,trade_count,sample_size,tested_at FROM strategy_experiments
+                ORDER BY id DESC LIMIT ?""", (limit,)).fetchall()
+        return [dict(row) for row in rows]
+
+    def experiment_summary(self):
+        with self._connection() as db:
+            rows = db.execute("""SELECT strategy, COUNT(*) AS assets_tested,
+                AVG(total_return) AS avg_return, AVG(max_drawdown) AS avg_drawdown,
+                AVG(hit_rate) AS avg_hit_rate, SUM(trade_count) AS trades
+                FROM strategy_experiments WHERE id IN
+                (SELECT MAX(id) FROM strategy_experiments GROUP BY strategy,asset)
+                GROUP BY strategy ORDER BY AVG(total_return) DESC""").fetchall()
+        return [dict(row) for row in rows]
