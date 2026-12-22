@@ -86,7 +86,10 @@ class CellEcosystem:
                 "messages": self.memory.recent_messages(24),
                 "cells": [{"cell_id": c.cell_id, "specialty": c.specialty, "mission": c.mission,
                     "parent_cells": c.parent_cells, "evidence_sources": c.evidence_sources,
-                    "status": c.status, "created_at": c.created_at.isoformat()} for c in self._cells.values()],
+                    "status": c.status, "created_at": c.created_at.isoformat(),
+                    "studies": self.memory.studies_for_cell(c.cell_id, 12),
+                    "study_count": len(self.memory.studies_for_cell(c.cell_id, 100)),
+                    "active_asset": next((s.get("asset") for s in reversed(self.memory.studies_for_cell(c.cell_id, 100)) if s.get("asset")), None)} for c in self._cells.values()],
                 "reproduction": "emergent_from_shared_studies", "sector_limit": None,
                 "validation": "two_independent_sources_with_confidence_at_least_0.65",
                 "storage": ("persistent_postgresql_collective_memory" if self.memory.is_postgres else "persistent_sqlite_collective_memory")
