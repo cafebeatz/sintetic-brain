@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from app.models import ContributionRequest, SharedStudyRequest
 from app.brain.engine import analyze_asset, CELL_NAMES
 from app.brain.ecosystem import ecosystem, SharedStudy
-from app.providers.market import get_quote, get_fundamentals, RADAR_UNIVERSE
+from app.providers.market import get_quote, get_fundamentals, get_institutional_radar, RADAR_UNIVERSE
 from app.services.portfolio import suggest_allocation
 
 app = FastAPI(title="SYNTHETIC-BRAIN", version="0.3.0",
@@ -104,6 +104,53 @@ def opportunities(limit: int = Query(default=12,ge=1,le=30)):
         "coverage":"starter_universe_not_entire_global_market","ranking_method":"transparent research heuristic; not a return forecast",
         "opportunities":results,"execution_enabled":False,
         "notice":"Public market data may be delayed, incomplete or unavailable. Institutional holdings are reported snapshots, not real-time trades."}
+
+
+NANOCELL_RADARS = [
+    {"id":"nano-inflows","name":"Fluxo institucional","mission":"Mapear posições divulgadas por gestoras, fundos e instituições."},
+    {"id":"nano-holdings","name":"Concentração de carteiras","mission":"Encontrar ativos recorrentes entre os principais detentores reportados."},
+    {"id":"nano-performance","name":"Desempenho pós-divulgação","mission":"Calcular a variação de preço desde a data reportada da posição."},
+    {"id":"nano-duration","name":"Permanência e recorrência","mission":"Acompanhar datas de divulgação ao longo do tempo; não presumir data de compra."},
+    {"id":"nano-sectors","name":"Rotação setorial","mission":"Comparar a presença institucional por ativo e setor."}
+]
+
+@app.get("/api/institutional/radar")
+def institutional_radar(limit: int = Query(default=12, ge=1, le=30)):
+    """Research public institutional-holder snapshots; not a live capital-flow feed."""
+    symbols = RADAR_UNIVERSE[:limit]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        reports = list(pool.map(get_institutional_radar, symbols))
+    available = [r for r in reports if r.get("available")]
+    all_holders = []
+    for report in available:
+        for holder in report.get("holders", []):
+            all_holders.append({**holder, "asset": report["asset"]})
+    institution_assets = {}
+    for row in all_holders:
+        institution_assets.setdefault(row["institution"], set()).add(row["asset"])
+    repeated = [{"institution": name, "assets": sorted(assets), "asset_count": len(assets)}
+                for name, assets in institution_assets.items()]
+    repeated.sort(key=lambda x: x["asset_count"], reverse=True)
+    all_holders.sort(key=lambda x: x.get("estimated_current_position_value") or 0, reverse=True)
+    performance = [x for x in all_holders if x.get("price_return_since_report_pct") is not None]
+    performance.sort(key=lambda x: x["price_return_since_report_pct"], reverse=True)
+    return {
+        "generated_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+        "universe_size": len(RADAR_UNIVERSE), "scanned": len(reports), "assets_with_disclosures": len(available),
+        "nanocells": NANOCELL_RADARS, "institution_count": len(institution_assets),
+        "most_repeated_institutions": repeated[:20], "largest_reported_positions": all_holders[:50],
+        "best_price_performance_since_report": performance[:30],
+        "asset_reports": available, "failed_assets": [r["asset"] for r in reports if not r.get("available")],
+        "methodology": "Public holder snapshots supplied by Yahoo Finance; sorted by reported/current estimated position values and price movement since disclosed report date.",
+        "important_limitations": [
+            "These disclosures are periodic and delayed; they do not show real-time buying or selling.",
+            "A reported holding is not proof that the institution bought the asset on the report date.",
+            "Position value is not necessarily the original capital invested or cost basis.",
+            "A single snapshot cannot reveal holding duration; repeated dated snapshots are needed to estimate persistence.",
+            "Asset-price return since disclosure is not the fund's realized return and excludes fees, hedges and other portfolio positions."
+        ],
+        "execution_enabled": False
+    }
 
 @app.post("/api/portfolio/simulate")
 def simulate(request: ContributionRequest):
