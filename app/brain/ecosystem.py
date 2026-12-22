@@ -81,7 +81,7 @@ class CellEcosystem:
                     "status": c.status, "created_at": c.created_at.isoformat()} for c in self._cells.values()],
                 "reproduction": "emergent_from_shared_studies", "sector_limit": None,
                 "validation": "two_independent_sources_with_confidence_at_least_0.65",
-                "storage": "persistent_sqlite_collective_memory"
+                "storage": ("persistent_postgresql_collective_memory" if self.memory.is_postgres else "persistent_sqlite_collective_memory")
             }
 
 ecosystem = CellEcosystem(["market", "flow", "institutional", "fundamental", "macro", "pattern", "risk", "learning"])
