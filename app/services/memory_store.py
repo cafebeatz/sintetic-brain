@@ -69,7 +69,7 @@ class CollectiveMemory:
     def _execute(self, db, sql, params=()):
         if self.is_postgres:
             sql = sql.replace("?", "%s")
-        return self._execute(db, sql, params)
+        return db.execute(sql, params)
 
     def _initialize(self):
         with self._connection() as db:
@@ -110,7 +110,7 @@ class CollectiveMemory:
 
     def seed_cell(self, cell):
         with self._connection() as db:
-            db.execute("""INSERT INTO microcells
+            self._execute(db, """INSERT INTO microcells
                 (cell_id,specialty,mission,parent_cells,evidence_sources,status,created_at)
                 VALUES (?,?,?,?,?,?,?) ON CONFLICT(cell_id) DO NOTHING""",
                 (cell.cell_id, cell.specialty, cell.mission, json.dumps(cell.parent_cells),
@@ -126,13 +126,13 @@ class CollectiveMemory:
 
     def studies_for_topic(self, topic_key):
         with self._connection() as db:
-            rows = db.execute("""SELECT topic,finding,source,confidence,parent_cell,asset,observed_at
+            rows = self._execute(db, """SELECT topic,finding,source,confidence,parent_cell,asset,observed_at
                 FROM shared_studies WHERE topic_key=? ORDER BY id""", (topic_key,)).fetchall()
         return [dict(row) for row in rows]
 
     def all_studies(self):
         with self._connection() as db:
-            return db.execute("SELECT COUNT(*) AS total FROM shared_studies").fetchone()["total"]
+            return self._execute(db, "SELECT COUNT(*) AS total FROM shared_studies").fetchone()["total"]
 
     def save_cell(self, cell):
         with self._connection() as db:
