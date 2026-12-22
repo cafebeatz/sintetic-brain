@@ -159,6 +159,14 @@ class CollectiveMemory:
                 FROM shared_studies WHERE topic_key=? ORDER BY id""", (topic_key,)).fetchall()
         return [dict(row) for row in rows]
 
+
+    def studies_for_cell(self, cell_id, limit=12):
+        with self._connection() as db:
+            rows = self._execute(db, """SELECT topic,finding,source,confidence,parent_cell,asset,observed_at
+                FROM shared_studies WHERE parent_cell=? ORDER BY id DESC LIMIT ?""",
+                (cell_id, limit)).fetchall()
+        return [dict(row) for row in rows]
+
     def all_studies(self):
         with self._connection() as db:
             return self._execute(db, "SELECT COUNT(*) AS total FROM shared_studies").fetchone()["total"]
