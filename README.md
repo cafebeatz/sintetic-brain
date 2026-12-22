@@ -15,7 +15,14 @@ A research and portfolio-intelligence platform for global public markets. Recomm
 ## Self-organizing microcells
 The eight original analytical cells are starting capabilities, not a limit. Cells share source-backed studies; when two independent sources support an emerging topic with confidence >= 0.65, the ecosystem creates a specialist profile. Specialists can discover further topics and spawn additional specializations. Water and AI are initial priorities, while the entire global market remains in scope.
 
-Reproduction creates bounded research profiles, not arbitrary executable code. Cells cannot access secrets, place trades, or move money. The current registry is process-local and resets on restart; persistent collective memory and cross-instance coordination are future work.
+Reproduction creates bounded research profiles, not arbitrary executable code. Cells cannot access secrets, place trades, or move money. Shared studies and cell profiles are stored in a database so they survive web-service restarts.
+
+## Durable memory and hosting
+- Local development defaults to SQLite.
+- Production requires an external PostgreSQL `DATABASE_URL`; the app refuses to start with local SQLite in production to avoid silently losing collective memory on ephemeral hosting.
+- Render web service is configured for the Free compute plan, without a persistent disk.
+- A free external PostgreSQL option is Neon Free. Its current limits include 1 GB storage per project, 100 compute-hours per month, and 5 GB monthly public network transfer. Compute scales to zero after five minutes idle. These limits can pause database access when exhausted; they do not delete stored data.
+- Never commit the database connection string. Set `DATABASE_URL` as a secret environment variable in Render.
 
 ## API
 - `GET /api/brain/status`: collective and specialist-cell registry.
@@ -25,6 +32,7 @@ Reproduction creates bounded research profiles, not arbitrary executable code. C
 
 ## Initial stack
 - Python 3.11+, FastAPI, Pydantic
+- PostgreSQL in production; SQLite locally
 - Optional data adapters: Yahoo Finance (`yfinance`), SEC EDGAR, and FRED
 - Static responsive dashboard, Docker, Render Blueprint
 
