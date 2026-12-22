@@ -66,6 +66,11 @@ class CollectiveMemory:
         finally:
             db.close()
 
+    def _execute(self, db, sql, params=()):
+        if self.is_postgres:
+            sql = sql.replace("?", "%s")
+        return self._execute(db, sql, params)
+
     def _initialize(self):
         with self._connection() as db:
             if self.is_postgres:
