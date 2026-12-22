@@ -11,5 +11,3 @@ services:
         value: production
       - key: DATABASE_URL
         sync: false
-      - key: SEC_USER_AGENT
-        sync: false
