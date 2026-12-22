@@ -67,6 +67,51 @@ def share_study(request: SharedStudyRequest):
         "ecosystem":ecosystem.snapshot(),
         "note":"A specialist emerges after two independent sources support the same topic with confidence >= 0.65."}
 
+
+def _technical_snapshot(prices):
+    values = [float(x) for x in (prices or []) if x is not None and float(x) > 0]
+    if len(values) < 30:
+        return {"available": False, "notice": "Histórico insuficiente para indicadores técnicos."}
+    def sma(n):
+        return sum(values[-n:]) / n if len(values) >= n else None
+    changes = [values[i] - values[i-1] for i in range(1, len(values))]
+    gains = [max(x, 0) for x in changes[-14:]]
+    losses = [max(-x, 0) for x in changes[-14:]]
+    avg_gain = sum(gains) / max(1, len(gains))
+    avg_loss = sum(losses) / max(1, len(losses))
+    rsi = 100.0 if avg_loss == 0 else 100 - (100 / (1 + avg_gain / avg_loss))
+    mean20 = sma(20)
+    std20 = (sum((x - mean20) ** 2 for x in values[-20:]) / 20) ** .5
+    upper, lower = mean20 + 2 * std20, mean20 - 2 * std20
+    ema12 = values[0]
+    ema26 = values[0]
+    k12, k26 = 2/13, 2/27
+    for value in values[1:]:
+        ema12 = value*k12 + ema12*(1-k12)
+        ema26 = value*k26 + ema26*(1-k26)
+    macd = ema12 - ema26
+    signal = macd
+    # Signal-line approximation from the recent MACD stream.
+    series12, series26 = values[0], values[0]
+    macds = []
+    for value in values[1:]:
+        series12 = value*k12 + series12*(1-k12)
+        series26 = value*k26 + series26*(1-k26)
+        macds.append(series12-series26)
+    if macds:
+        signal = sum(macds[-9:]) / min(9, len(macds))
+    price = values[-1]
+    return {"available": True, "rsi_14": round(rsi, 2),
+        "sma_20": round(mean20, 4), "sma_50": round(sma(50), 4) if len(values)>=50 else None,
+        "sma_200": round(sma(200), 4) if len(values)>=200 else None,
+        "bollinger_20_2": {"middle": round(mean20,4), "upper": round(upper,4), "lower": round(lower,4),
+                           "position_pct": round((price-lower)/(upper-lower)*100,2) if upper != lower else None},
+        "macd_12_26": round(macd,5), "macd_signal_approx": round(signal,5),
+        "macd_bias": "bullish" if macd > signal else "bearish" if macd < signal else "neutral",
+        "trend_sma20_50": "bullish" if sma(50) and mean20 > sma(50) else "bearish" if sma(50) and mean20 < sma(50) else "insufficient_history",
+        "distance_from_sma20_pct": round((price/mean20-1)*100,2) if mean20 else None,
+        "observations": len(values), "method": "Indicadores calculados sobre histórico diário ajustado; não são previsão."}
+
 def _research_asset(symbol: str):
     quote = get_quote(symbol)
     if not quote.get("available"):
@@ -77,7 +122,7 @@ def _research_asset(symbol: str):
     analysis = analyze_asset(symbol, quote, disclosures=[])
     return {"asset":symbol,"analysis":analysis.model_dump(mode="json"),
         "market":{k:quote.get(k) for k in ("price","change_pct","return_1m_pct","return_3m_pct","return_6m_pct","return_1y_pct","volatility","volume_ratio","source","freshness","retrieved_at")},
-        "fundamentals":fundamental.get("metrics",{}),"institutional":fundamental.get("holders",{}),
+        "fundamentals":fundamental.get("metrics",{}),"institutional":fundamental.get("holders",{}),\n        "technical":_technical_snapshot(quote.get("history",[])),
         "data_quality":{"fundamentals_available":fundamental.get("available",False),
             "institutional_data_available":any(bool(v) for v in (fundamental.get("holders") or {}).values()),
             "market_source":quote.get("source"),"retrieved_at":quote.get("retrieved_at")},
