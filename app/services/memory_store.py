@@ -118,7 +118,7 @@ class CollectiveMemory:
 
     def save_study(self, study, topic_key):
         with self._connection() as db:
-            db.execute("""INSERT INTO shared_studies
+            self._execute(db, """INSERT INTO shared_studies
                 (topic_key,topic,finding,source,confidence,parent_cell,asset,observed_at)
                 VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(topic_key,source) DO NOTHING""",
                 (topic_key, study.topic.strip(), study.finding.strip(), study.source.strip(),
@@ -136,7 +136,7 @@ class CollectiveMemory:
 
     def save_cell(self, cell):
         with self._connection() as db:
-            db.execute("""INSERT INTO microcells
+            self._execute(db, """INSERT INTO microcells
                 (cell_id,specialty,mission,parent_cells,evidence_sources,status,created_at)
                 VALUES (?,?,?,?,?,?,?)
                 ON CONFLICT(cell_id) DO UPDATE SET
