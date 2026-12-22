@@ -57,7 +57,7 @@ def _returns(prices, strategy):
             "sample_size": len(values)}
 
 
-def run_cycle(max_assets=8):
+def run_cycle(max_assets=24):
     if not _cycle_lock.acquire(blocking=False):
         return {"status": "already_running", **_state}
     try:
@@ -90,26 +90,36 @@ def run_cycle(max_assets=8):
             if (summary["assets_tested"] < 3 or summary["avg_return"] is None
                     or summary["avg_return"] <= 0 or (summary["avg_drawdown"] or -100) < -25):
                 continue
-            cell_id = "strategy-" + strategy
+            # Spawn a distinct specialist lineage for each researched market theme.
+            from app.providers.market import THEMATIC_UNIVERSE, THEMATIC_LABELS
             existing = {c["cell_id"] for c in ecosystem.memory.load_cells()}
             parents = ["market", "learning"]
-            profile = MicrocellProfile(
-                cell_id=cell_id,
-                specialty="Strategy lab · " + strategy.replace("_", " "),
-                mission=("Re-test " + strategy + " across assets and market regimes; compare returns, "
-                         "drawdowns and robustness before sharing new conclusions."),
-                parent_cells=parents,
-                evidence_sources=["historical_backtest:" + strategy],
-                status="paper_testing",
-            )
-            if cell_id not in existing:
-                ecosystem.memory.save_cell(profile)
-                new_cells += 1
-            ecosystem.memory.broadcast_message(
-                cell_id, "collective", "strategy_validation",
-                f"{strategy}: {summary['assets_tested']} assets; average historical return "
-                f"{summary['avg_return']:.2f}%; average max drawdown {summary['avg_drawdown']:.2f}%. "
-                "Paper-test result only; not a forecast.", now)
+            for theme, theme_assets in THEMATIC_UNIVERSE.items():
+                tested_theme_assets = sorted(set(theme_assets) & {
+                    row["asset"] for row in ecosystem.memory.recent_experiments(500)
+                    if row["strategy"] == strategy
+                })
+                if len(tested_theme_assets) < 2:
+                    continue
+                cell_id = "offspring-" + strategy + "-" + theme
+                profile = MicrocellProfile(
+                    cell_id=cell_id,
+                    specialty=THEMATIC_LABELS[theme] + " · " + strategy.replace("_", " "),
+                    mission=("Descendant specialist: independently re-test " + strategy +
+                             " within " + THEMATIC_LABELS[theme] +
+                             "; compare assets, regimes, drawdowns and institutional context."),
+                    parent_cells=parents,
+                    evidence_sources=["historical_backtest:" + strategy] + tested_theme_assets,
+                    status="paper_testing",
+                )
+                if cell_id not in existing:
+                    ecosystem.memory.save_cell(profile)
+                    new_cells += 1
+                ecosystem.memory.broadcast_message(
+                    cell_id, "collective", "cell_division",
+                    f"New specialist lineage from {strategy} in {THEMATIC_LABELS[theme]}; "
+                    f"assets tested: {', '.join(tested_theme_assets)}. "
+                    "Paper research only; not a forecast.", now)
         # Every experiment is broadcast as a durable research memory to the collective.
         for record in ecosystem.memory.recent_experiments(min(24, experiments)):
             ecosystem.memory.broadcast_message(
@@ -138,7 +148,7 @@ def status():
 
 def _loop():
     while not _stop.is_set():
-        run_cycle(max_assets=8)
+        run_cycle(max_assets=24)
         _stop.wait(1800)
 
 
